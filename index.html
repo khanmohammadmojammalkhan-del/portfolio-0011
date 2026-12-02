@@ -8,7 +8,7 @@
    Firebase Console → Project settings → Your apps → Web app → firebaseConfig
    ═══════════════════════════════════════════════════════════ */
 window.ACADEMY_CONFIG = {
-  apiKey:            
+  apiKey:            "AIzaSyDmBUSNsSOhfOI-MyYW1iDmYyivhrbXfus",
   authDomain:        "typ--academy.firebaseapp.com",
   databaseURL:       "https://typ--academy-default-rtdb.asia-southeast1.firebasedatabase.app", // Realtime Database page-এর URL হুবহু (region থাকলে সেটাসহ)
   projectId:         "typ--academy",
@@ -8485,6 +8485,10 @@ if (document.readyState === 'loading') {
 
 
 <!-- FIREBASE SDK -->
+<script>
+/* TYP FIX: Firebase fetch timeout -> endless spinner এর বদলে error দেখাবে */
+(function(){var of=window.fetch.bind(window);window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';if(!/firebasedatabase\.app/.test(url)||(o&&o.signal))return of(u,o);var c=new AbortController();var t=setTimeout(function(){c.abort()},60000);return of(u,Object.assign({},o||{},{signal:c.signal})).then(function(r){return r.text().then(function(txt){clearTimeout(t);return new Response(txt,{status:r.status,statusText:r.statusText,headers:r.headers})})},function(e){clearTimeout(t);throw new Error(e.name==='AbortError'?'Server সাড়া দিচ্ছে না (timeout)':e.message)})}})();
+</script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getDatabase, ref, set, get, child, push, remove, update } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
@@ -8638,7 +8642,12 @@ window.loadRanking = async function() {
 
 // Core computation of MAIN (all-time cumulative) ranking — reusable, independent of which
 // ranking tab/mode is currently on screen. Cached briefly to avoid repeated heavy fetches.
-window.computeMainRankingData = async function() {
+window.computeMainRankingData = function() {
+  if (window._mainRankingCache && (Date.now() - window._mainRankingCache.ts) < 60000) return Promise.resolve(window._mainRankingCache.data);
+  if (!window._cmrdInflight) window._cmrdInflight = window._cmrdImpl().finally(function(){ window._cmrdInflight = null; });
+  return window._cmrdInflight;
+};
+window._cmrdImpl = async function() {
   if (window._mainRankingCache && (Date.now() - window._mainRankingCache.ts) < 60000) {
     return window._mainRankingCache.data;
   }
@@ -13757,7 +13766,14 @@ function invalidateCache(urlPattern) {
   if (urlPattern.includes('matches')) { window._matchesCache = null; window._matchesCacheTime = 0; }
 }
 
-async function getAllUsers() {
+var _guInflight=null;
+function getAllUsers() {
+  var now=Date.now();
+  if ((window._allUsersCache||[]).length && window._allUsersCacheTime && (now-window._allUsersCacheTime) < 15*60*1000) return Promise.resolve(window._allUsersCache);
+  if (!_guInflight) _guInflight=_getAllUsersImpl().finally(function(){_guInflight=null;});
+  return _guInflight;
+}
+async function _getAllUsersImpl() {
   const now = Date.now();
   const CACHE_TTL = 15 * 60 * 1000; // 15 minutes
   if ((window._allUsersCache||[]).length && window._allUsersCacheTime && (now - window._allUsersCacheTime) < CACHE_TTL) {
