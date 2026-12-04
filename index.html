@@ -8707,6 +8707,15 @@ window._cmrdImpl = async function() {
       totals[p.uid].goalsFor += (s4.goalsFor||0);
       totals[p.uid].mvp      += (s4.mvp||0);
     }
+    if (p.statsDuoPrev && p.uid && totals[p.uid]) {
+      const sp = p.statsDuoPrev; // archived Duo editions (all-time ranking)
+      totals[p.uid].matches += (sp.matches||0);
+      totals[p.uid].wins += (sp.wins||0);
+      totals[p.uid].draws += (sp.draws||0);
+      totals[p.uid].losses += (sp.losses||0);
+      totals[p.uid].goalsFor += (sp.goalsFor||0);
+      totals[p.uid].mvp += (sp.mvp||0);
+    }
     if (p.statsDuo && p.uid && totals[p.uid]) {
       const sd = p.statsDuo;
       totals[p.uid].matches += (sd.matches||0);
@@ -8832,6 +8841,15 @@ window.loadMainRanking = async function() {
         totals[p.uid].losses   += (s4.losses||0);
         totals[p.uid].goalsFor += (s4.goalsFor||0);
         totals[p.uid].mvp      += (s4.mvp||0);
+      }
+      if (p.statsDuoPrev && p.uid && totals[p.uid]) {
+        const sp = p.statsDuoPrev; // archived Duo editions (all-time ranking)
+        totals[p.uid].matches += (sp.matches||0);
+        totals[p.uid].wins += (sp.wins||0);
+        totals[p.uid].draws += (sp.draws||0);
+        totals[p.uid].losses += (sp.losses||0);
+        totals[p.uid].goalsFor += (sp.goalsFor||0);
+        totals[p.uid].mvp += (sp.mvp||0);
       }
       if (p.statsDuo && p.uid && totals[p.uid]) {
         const sd = p.statsDuo;
@@ -13881,6 +13899,11 @@ window.openPublicProfile = async function(uid) {
       m += s4.matches||0; w += s4.wins||0; d += s4.draws||0; l += s4.losses||0;
       goals += s4.goalsFor||0; mvp += s4.mvp||0;
     }
+    if (p.statsDuoPrev) {
+      const sp = p.statsDuoPrev; // archived Duo editions
+      m += sp.matches||0; w += sp.wins||0; d += sp.draws||0; l += sp.losses||0;
+      goals += sp.goalsFor||0; mvp += sp.mvp||0;
+    }
     if (p.statsDuo) {
       const sd = p.statsDuo;
       m += sd.matches||0; w += sd.wins||0; d += sd.draws||0; l += sd.losses||0;
@@ -16713,12 +16736,10 @@ async function f4mCreditMvp(mid, newMvpUid, userMapParam) {
   }
 
   if (oldMvpUid && userMap[oldMvpUid]) {
-    const oldCount = Math.max(0, ((userMap[oldMvpUid].stats4man || {}).mvp || 0) - 1);
-    await fetch(`${F4M_DB}/users/${oldMvpUid}/stats4man/mvp.json`, { method: 'PUT', body: JSON.stringify(oldCount) });
+    await fetch(`${F4M_DB}/users/${oldMvpUid}/stats4man.json`, { method: 'PATCH', body: JSON.stringify({ mvp: { ".sv": { "increment": -1 } } }) }); // atomic (stale-cache safe)
   }
   if (newMvpUid && userMap[newMvpUid]) {
-    const newCount = ((userMap[newMvpUid].stats4man || {}).mvp || 0) + 1;
-    await fetch(`${F4M_DB}/users/${newMvpUid}/stats4man/mvp.json`, { method: 'PUT', body: JSON.stringify(newCount) });
+    await fetch(`${F4M_DB}/users/${newMvpUid}/stats4man.json`, { method: 'PATCH', body: JSON.stringify({ mvp: { ".sv": { "increment": 1 } } }) }); // atomic (stale-cache safe)
   }
   await fetch(`${F4M_DB}/typ4man/matchdays/${mid}.json`, { method: 'PATCH', body: JSON.stringify({ mvpUid: newMvpUid }) });
   m.mvpUid = newMvpUid;
@@ -17393,15 +17414,13 @@ window.saveF4mMatchdayResults = async function(mid) {
     // stats4man breakdown below, which computeMainRankingData()/loadMainRanking() add
     // in on top of the season fields.
     const s4 = base.stats4man || { matches: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, mvp: 0 };
+    // atomic increments — cached userMap (15-min stale) theke absolute value likhle ager goal/MVP muche jeto
+    const _inc = n => ({ ".sv": { "increment": n } });
     const s4Update = {
-      matches: (s4.matches || 0) + delta.matches,
-      wins: (s4.wins || 0) + delta.wins,
-      draws: (s4.draws || 0) + delta.draws,
-      losses: (s4.losses || 0) + delta.losses,
-      goalsFor: (s4.goalsFor || 0) + delta.goalsFor,
-      mvp: s4.mvp || 0, // ei mvp field ekhane touch kora hoy na — niche alada-bhabe update hobe
+      matches: _inc(delta.matches), wins: _inc(delta.wins), draws: _inc(delta.draws),
+      losses: _inc(delta.losses), goalsFor: _inc(delta.goalsFor),
     };
-    await fetch(`${F4M_DB}/users/${uid}/stats4man.json`, { method: 'PUT', body: JSON.stringify(s4Update) });
+    await fetch(`${F4M_DB}/users/${uid}/stats4man.json`, { method: 'PATCH', body: JSON.stringify(s4Update) });
   }
 
   // ── Matchday MVP delta apply — shared helper (also used by the Matchday-Card
@@ -21513,13 +21532,13 @@ window.mdcSaveMVP = async function(key) {
   // Revert previous manual award if it's being changed to someone else (or to Auto)
   if (prevAwarded && prevUid && prevUid !== newUid && userMap[prevUid]) {
     const base = userMap[prevUid];
-    await fetch(`${TRN_DB}/users/${prevUid}.json`, { method: 'PATCH', body: JSON.stringify({ mvp: Math.max(0, (base.mvp || 0) - 1) }) });
+    await fetch(`${TRN_DB}/users/${prevUid}.json`, { method: 'PATCH', body: JSON.stringify({ mvp: { ".sv": { "increment": -1 } } }) }); // atomic
   }
 
   // Award the newly selected player (skip if it's already the one awarded)
   if (newUid && !(prevAwarded && prevUid === newUid) && userMap[newUid]) {
     const base2 = userMap[newUid];
-    await fetch(`${TRN_DB}/users/${newUid}.json`, { method: 'PATCH', body: JSON.stringify({ mvp: (base2.mvp || 0) + 1 }) });
+    await fetch(`${TRN_DB}/users/${newUid}.json`, { method: 'PATCH', body: JSON.stringify({ mvp: { ".sv": { "increment": 1 } } }) }); // atomic
   }
 
   await fetch(`${TRN_DB}/tournament/matchdayControl/${key}.json`, {
@@ -22383,12 +22402,12 @@ window.trnSaveMVP = async function() {
   // Revert previous manual award if it's being changed to someone else (or to Auto)
   if (prevAwarded && prevUid && prevUid !== newUid && userMap[prevUid]) {
     const base = userMap[prevUid];
-    await fetch(`${TRN_DB}/users/${prevUid}.json`, { method: 'PATCH', body: JSON.stringify({ mvp: Math.max(0, (base.mvp || 0) - 1) }) });
+    await fetch(`${TRN_DB}/users/${prevUid}.json`, { method: 'PATCH', body: JSON.stringify({ mvp: { ".sv": { "increment": -1 } } }) }); // atomic
   }
   // Award the newly selected player (skip if it's already the one awarded)
   if (newUid && !(prevAwarded && prevUid === newUid) && userMap[newUid]) {
     const base2 = userMap[newUid];
-    await fetch(`${TRN_DB}/users/${newUid}.json`, { method: 'PATCH', body: JSON.stringify({ mvp: (base2.mvp || 0) + 1 }) });
+    await fetch(`${TRN_DB}/users/${newUid}.json`, { method: 'PATCH', body: JSON.stringify({ mvp: { ".sv": { "increment": 1 } } }) }); // atomic
   }
 
   await fetch(`${TRN_DB}/tournament/matchdayControl/${mdcKey}.json`, {
@@ -22843,13 +22862,8 @@ window.saveKnockoutBoutResults = async function(key) {
   for (const [uid, delta] of Object.entries(statDelta)) {
     const base = userMap[uid];
     if (!base) continue;
-    const updated = {
-      matches:  (base.matches  || 0) + delta.matches,
-      wins:     (base.wins     || 0) + delta.wins,
-      draws:    (base.draws    || 0) + delta.draws,
-      losses:   (base.losses   || 0) + delta.losses,
-      goalsFor: (base.goalsFor || 0) + delta.goalsFor,
-    };
+    const _i = n => ({ ".sv": { "increment": n } });  // atomic — stale cache theke overwrite hobe na
+    const updated = { matches: _i(delta.matches), wins: _i(delta.wins), draws: _i(delta.draws), losses: _i(delta.losses), goalsFor: _i(delta.goalsFor) };
     await fetch(`${TRN_DB}/users/${uid}.json`, { method: 'PATCH', body: JSON.stringify(updated) });
   }
   window._allUsersCache = [];
@@ -25703,7 +25717,7 @@ function duoEntryHtml(e,t){const n=duoBoutPlayers(t)||[["",""],["",""]],a=`duo-$
 function duoCardControlsHtml(e,t){const n=duoBoutPlayers(t);if(!n)return"";const a=`duo-${e}-${t.id}`,o=(window._duoCardMvp||{})[a]||"";return`<div style="margin-top:14px;padding:12px;background:var(--card2);border:1px dashed var(--secondary);border-radius:10px">\n    <div style="font-weight:700;color:var(--secondary);margin-bottom:8px;font-size:13px">🎴 Matchday Card (TYP DUO TOURNAMENT • SEASON 1)</div>\n    <div style="font-size:12px;color:var(--text2);margin-bottom:8px">🏅 MVP: ${t.mvpUid?duoEsc(duoPlayerName(t.mvpUid)):"auto-detect"} ${t.decider?"(Decider winner — auto)":"(বদলাতে উপরে MVP বদলে Save করো)"}</div>\n    <button class="btn btn-gold" style="margin-top:4px;padding:8px 20px;font-size:13px" onclick="downloadDuoMatchdayCard('${e}','${t.id}')">🎴 Matchday Card ডাউনলোড করো</button>\n  </div>`}
 function duoReadInputs(e,t){const n=`duo-${e}-${t.id}`;["b1s1","b1s2","b2s1","b2s2"].forEach(e=>{const a=document.getElementById(`${n}-${e}`);a&&(t[e]=""===a.value?null:parseInt(a.value))});const a=document.getElementById(`${n}-tb`);a&&(t.tiebreakWinnerId=a.value||null);const mm=document.getElementById(`${n}-mvpsel`);mm&&(t.mvpUid=mm.value||null)}
 function renderDuoMatchSelect(){const e=document.getElementById("duoMatchSelect");if(!e)return;const t=[...duoMatchesCache].sort((e,t)=>(e.groupId||"").localeCompare(t.groupId||"")||(e.round||0)-(t.round||0));e.innerHTML='<option value="">-- Match বাছাই করো --</option>'+t.map(e=>`<option value="${e.id}">[${duoEsc(duoGroupName(e.groupId))} • MD${e.round||"?"}] ${duoEsc(duoTeamName(e.team1Id))} vs ${duoEsc(duoTeamName(e.team2Id))} ${"completed"===e.status?"✅":"⏳"}</option>`).join("")}
-async function duoApplyPlayerStat(e,t,n,a){const o=e=>({matches:(e.matches||0)+1,wins:(e.wins||0)+("w"===a?1:0),draws:(e.draws||0)+("d"===a?1:0),losses:(e.losses||0)+("l"===a?1:0),goalsFor:(e.goalsFor||0)+n});await fetch(`${DUO_DB}/users/${t}/statsDuo.json`,{method:"PUT",body:JSON.stringify(o(e.statsDuo||{}))})}
+async function duoApplyPlayerStat(e,t,n,a){const i=v=>({".sv":{increment:v}});await fetch(`${DUO_DB}/users/${t}/statsDuo.json`,{method:"PATCH",body:JSON.stringify({matches:i(1),wins:i("w"===a?1:0),draws:i("d"===a?1:0),losses:i("l"===a?1:0),goalsFor:i(n)})})}
 async function duoApplyDelta(uid,d){const b={};for(const k of["matches","wins","draws","losses","goalsFor","mvp"])d[k]&&(b[k]={".sv":{increment:d[k]}});if(!Object.keys(b).length)return;const r2=await fetch(`${DUO_DB}/users/${uid}/statsDuo.json`,{method:"PATCH",body:JSON.stringify(b)});if(!r2.ok)throw new Error("Player stat update হয়নি")}
 function duoSnap(f,r,mv){return{b:[[f[0][0],f[0][1],r.b1s1,r.b1s2],[f[1][0],f[1][1],r.b2s1,r.b2s2]],mvp:mv||null}}
 function duoContrib(sn){const x={},z=()=>({matches:0,wins:0,draws:0,losses:0,goalsFor:0,mvp:0}),add=(u,g,o)=>{if(!u)return;const q=x[u]=x[u]||z();q.matches++;q.goalsFor+=g;g>o?q.wins++:g<o?q.losses++:q.draws++};if(sn){for(const[A,B,sa,sb]of sn.b){add(A,sa||0,sb||0);add(B,sb||0,sa||0)}if(sn.mvp){const q=x[sn.mvp]=x[sn.mvp]||z();q.mvp++}}return x}
@@ -25767,6 +25781,11 @@ window.typTournamentReset=async function(kind){
     if(!put.ok)throw new Error("Archive লেখা যায়নি — কিছু মোছা হয়নি");
     st.innerHTML='<span style="color:var(--cyan)">✅ Archive done! Resetting...</span>';
     const zero={matches:0,wins:0,draws:0,losses:0,goalsFor:0,mvp:0};
+    if(kind==="duo"){
+      const incr=x=>({".sv":{increment:x}});
+      const rs=await Promise.all(Object.entries(playerStats).map(([uid,st])=>{const b={};["matches","wins","draws","losses","goalsFor","mvp"].forEach(k=>{if(st[k])b[k]=incr(st[k])});if(!Object.keys(b).length)return null;return fetch(`${DB}/users/${uid}/statsDuoPrev.json`,{method:"PATCH",body:JSON.stringify(b)})}));
+      if(rs.some(r=>r&&!r.ok))throw new Error("statsDuoPrev লেখা যায়নি — কিছু মোছা হয়নি");
+    }
     await Promise.all(Object.keys(playerStats).map(uid=>fetch(`${DB}/users/${uid}/${cfg.stat}.json`,{method:"PUT",body:JSON.stringify(zero)})));
     await Promise.all(nodes.map(n=>fetch(`${DB}/${cfg.root}/${n}.json`,{method:"DELETE"})));
     v(kind+"EditionConfirmInput").value="";v(kind+"EditionName").value="";
